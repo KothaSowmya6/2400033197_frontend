@@ -1,7 +1,15 @@
 import React, { useState } from "react";
-import { Row, Col, Card, Table, Typography, Modal, Form, Input, InputNumber, Select, Button, message } from "antd";
+import { Row, Col, Card, Table, Typography, Modal, Form, Input, InputNumber, Select, Button, message, Alert } from "antd";
 import DashboardLayout from "./components/DashboardLayout";
-import { SAMPLE_FUNDS } from "./data/fundsData";
+import {
+  createFundAPI,
+  updateFundAPI,
+  deleteFundAPI,
+  mapFundDto,
+  getUsersAPI,
+  toMutualFundRequest,
+} from "./config/api";
+import { useFunds } from "./hooks/useFunds";
 
 const { Text } = Typography;
 const { Option } = Select;
@@ -25,7 +33,7 @@ const getStoredUsers = () => {
 };
 
 const AdminDashboard = ({ userRole }) => {
-  const [funds, setFunds] = useState([...SAMPLE_FUNDS]);
+  const { funds, setFunds, loading, error } = useFunds({ fallbackOnError: true });
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -35,31 +43,27 @@ const AdminDashboard = ({ userRole }) => {
   const [updateForm] = Form.useForm();
   const [usersList, setUsersList] = useState([]);
 
-  const getNextId = () => {
-    const nums = funds.map((f) => parseInt(f.id.replace("F", ""), 10)).filter(Boolean);
-    const next = nums.length ? Math.max(...nums) + 1 : funds.length + 1;
-    return "F" + String(next).padStart(3, "0");
-  };
-
   const handleAdd = () => {
     addForm.resetFields();
     setAddModalOpen(true);
   };
 
-  const handleAddSubmit = (values) => {
-    const newFund = {
-      id: getNextId(),
-      name: values.name,
-      type: values.type,
-      nav: Number(values.nav),
-      aum: Number(values.aum) * 1e7,
-      return1y: Number(values.return1y),
-      risk: values.risk,
-    };
-    setFunds((prev) => [newFund, ...prev]);
-    message.success("Fund added successfully.");
-    setAddModalOpen(false);
-    addForm.resetFields();
+  const handleAddSubmit = async (values) => {
+    const payload = toMutualFundRequest(values);
+    try {
+      const created = await createFundAPI(payload);
+      const mapped = mapFundDto(created);
+      if (!mapped) {
+        message.error("Unexpected response from server when creating fund.");
+        return;
+      }
+      setFunds((prev) => [mapped, ...prev]);
+      message.success("Fund added successfully.");
+      setAddModalOpen(false);
+      addForm.resetFields();
+    } catch (e) {
+      message.error(e.message || "Could not create fund on server.");
+    }
   };
 
   const handleUpdate = () => {
@@ -83,27 +87,29 @@ const AdminDashboard = ({ userRole }) => {
     }
   };
 
-  const handleUpdateSubmit = (values) => {
+  const handleUpdateSubmit = async (values) => {
     if (!selectedFund) return;
-    setFunds((prev) =>
-      prev.map((f) =>
-        f.id === selectedFund.id
-          ? {
-              ...f,
-              name: values.name,
-              type: values.type,
-              nav: Number(values.nav),
-              aum: Number(values.aum) * 1e7,
-              return1y: Number(values.return1y),
-              risk: values.risk,
-            }
-          : f
-      )
-    );
-    message.success("Fund updated successfully.");
-    setUpdateModalOpen(false);
-    setSelectedFund(null);
-    updateForm.resetFields();
+    const payload = toMutualFundRequest(values);
+    try {
+      const updated = await updateFundAPI(selectedFund.id, payload);
+      const mapped = mapFundDto(updated);
+      setFunds((prev) =>
+        prev.map((f) =>
+          f.id === selectedFund.id
+            ? mapped || {
+                ...f,
+                ...payload,
+              }
+            : f
+        )
+      );
+      message.success("Fund updated successfully.");
+      setUpdateModalOpen(false);
+      setSelectedFund(null);
+      updateForm.resetFields();
+    } catch (e) {
+      message.error(e.message || "Could not update fund on server.");
+    }
   };
 
   const handleDelete = () => {
@@ -111,15 +117,33 @@ const AdminDashboard = ({ userRole }) => {
     setDeleteModalOpen(true);
   };
 
-  const handleDeleteConfirm = () => {
-    setFunds((prev) => prev.filter((f) => f.id !== selectedFund.id));
-    message.success("Fund deleted successfully.");
-    setDeleteModalOpen(false);
-    setSelectedFund(null);
+  const handleDeleteConfirm = async () => {
+    if (!selectedFund) return;
+    try {
+      await deleteFundAPI(selectedFund.id);
+      setFunds((prev) => prev.filter((f) => f.id !== selectedFund.id));
+      message.success("Fund deleted successfully.");
+      setDeleteModalOpen(false);
+      setSelectedFund(null);
+    } catch (e) {
+      message.error(e.message || "Could not delete fund on server.");
+    }
   };
 
-  const handleViewAllUsers = () => {
-    setUsersList(getStoredUsers());
+  const handleViewAllUsers = async () => {
+    try {
+      const raw = await getUsersAPI();
+      const list = Array.isArray(raw) ? raw : [];
+      setUsersList(
+        list.map((u) => ({
+          id: u.id ?? u.username + u.role,
+          username: u.username ?? u.email,
+          role: u.role,
+        }))
+      );
+    } catch {
+      setUsersList(getStoredUsers());
+    }
     setUsersModalOpen(true);
   };
 
@@ -185,6 +209,9 @@ const AdminDashboard = ({ userRole }) => {
       </Row>
 
       <Card className="fintech-card funds-table-card" title="Funds Table" style={{ marginTop: 32 }}>
+        {error && (
+          <Alert type="warning" showIcon message="Showing cached or sample data" description={error} style={{ marginBottom: 12 }} />
+        )}
         <div className="admin-table-wrapper">
           <Table
             dataSource={funds}
@@ -192,11 +219,12 @@ const AdminDashboard = ({ userRole }) => {
             columns={columns}
             pagination={{ pageSize: 10, responsive: true, showSizeChanger: false }}
             scroll={{ x: "max-content" }}
+            loading={loading}
           />
         </div>
       </Card>
 
-      {/* Add Fund Modal */}
+      {}
       <Modal
         title="Add New Fund"
         open={addModalOpen}
@@ -214,7 +242,7 @@ const AdminDashboard = ({ userRole }) => {
         </Form>
       </Modal>
 
-      {/* Update Fund Modal */}
+      {}
       <Modal
         title="Update Fund"
         open={updateModalOpen}
@@ -246,7 +274,7 @@ const AdminDashboard = ({ userRole }) => {
         )}
       </Modal>
 
-      {/* Delete Fund Modal */}
+      {}
       <Modal
         title="Delete Fund"
         open={deleteModalOpen}
@@ -273,7 +301,7 @@ const AdminDashboard = ({ userRole }) => {
         )}
       </Modal>
 
-      {/* View All Users Modal */}
+      {}
       <Modal
         title="All Users"
         open={usersModalOpen}

@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Card, Form, Input, Select, Button, Typography, message } from "antd";
 import { backgroundImages } from "./config/backgrounds";
+import { loginAPI, parseLoginResponse, setSession, normalizeRole } from "./config/api";
 
 const { Title, Text } = Typography;
 const { Option } = Select;
@@ -9,23 +10,41 @@ const { Option } = Select;
 const Login = ({ setUserRole }) => {
   const [form] = Form.useForm();
   const navigate = useNavigate();
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleLogin = (values) => {
-    const storedUser = JSON.parse(localStorage.getItem("user"));
-    if (!storedUser) {
-      message.error("No user found. Please sign up first.");
-      return;
+  const handleLogin = async (values) => {
+    setSubmitting(true);
+    try {
+      const raw = await loginAPI(values.email, values.password);
+      const session = parseLoginResponse(raw);
+      if (!session.token) {
+        message.error("Login did not return a token. Check your backend response.");
+        return;
+      }
+      const selected = normalizeRole(values.role);
+      const serverRole = session.role;
+      if (serverRole && selected && serverRole !== selected) {
+        message.error("Selected role does not match this account.");
+        return;
+      }
+      const role = serverRole || selected;
+      if (!role) {
+        message.error("Could not determine user role. Your backend should return a role field.");
+        return;
+      }
+      setSession({
+        token: session.token,
+        username: session.username || values.email,
+        role,
+        userId: session.userId,  
+      });
+      setUserRole(role);
+      navigate(`/${role}`);
+    } catch (err) {
+      message.error(err.message || "Login failed. Is the API running on port 8080?");
+    } finally {
+      setSubmitting(false);
     }
-    if (
-      storedUser.username !== values.username ||
-      storedUser.password !== values.password ||
-      storedUser.role !== values.role
-    ) {
-      message.error("Invalid credentials.");
-      return;
-    }
-    setUserRole(values.role);
-    navigate(`/${values.role}`);
   };
 
   return (
@@ -53,11 +72,14 @@ const Login = ({ setUserRole }) => {
 
         <Form form={form} layout="vertical" onFinish={handleLogin} requiredMark={false}>
           <Form.Item
-            name="username"
-            label="Username"
-            rules={[{ required: true, message: "Enter username" }]}
+            name="email"
+            label="Email"
+            rules={[
+              { required: true, message: "Enter email" },
+              { type: "email", message: "Enter a valid email" },
+            ]}
           >
-            <Input placeholder="Username" size="large" />
+            <Input placeholder="you@example.com" size="large" autoComplete="email" />
           </Form.Item>
           <Form.Item
             name="password"
@@ -79,7 +101,7 @@ const Login = ({ setUserRole }) => {
             </Select>
           </Form.Item>
           <Form.Item style={{ marginBottom: 0, marginTop: 28 }}>
-            <Button type="primary" htmlType="submit" block size="large" style={{ height: 44 }}>
+            <Button type="primary" htmlType="submit" block size="large" style={{ height: 44 }} loading={submitting}>
               Sign in
             </Button>
           </Form.Item>

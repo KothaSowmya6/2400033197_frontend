@@ -1,7 +1,4 @@
-/**
- * Sample fund data for dashboards.
- * Structure: id, name, type, nav, aum (in rupees), return1y (%), risk.
- */
+
 export const SAMPLE_FUNDS = [
   { id: "F001", name: "Bluechip Large Cap", type: "Equity - Large Cap", nav: 45.82, aum: 12000 * 1e7, return1y: 18.5, risk: "Medium" },
   { id: "F002", name: "Mid Cap Growth", type: "Equity - Mid Cap", nav: 28.15, aum: 5400 * 1e7, return1y: 24.2, risk: "High" },

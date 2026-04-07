@@ -1,13 +1,13 @@
 import React, { useState } from "react";
-import { Row, Col, Card, Table, Input, Button, Typography } from "antd";
+import { Row, Col, Card, Table, Input, Button, Typography, Alert } from "antd";
 import DashboardLayout from "./components/DashboardLayout";
-import { SAMPLE_FUNDS } from "./data/fundsData";
+import { useFunds } from "./hooks/useFunds";
 
 const { Text } = Typography;
 const { TextArea } = Input;
 
 const AnalystDashboard = ({ userRole }) => {
-  const [funds] = useState(SAMPLE_FUNDS.slice(0, 2));
+  const { funds, loading, error } = useFunds({ slice: 2 });
   const [notes, setNotes] = useState([]);
   const [selected, setSelected] = useState(null);
   const [reportText, setReportText] = useState("");
@@ -50,12 +50,16 @@ const AnalystDashboard = ({ userRole }) => {
       <Row gutter={[28, 28]}>
         <Col xs={24} lg={12}>
           <Card className="fintech-card" title="Fund Analysis">
+            {error && (
+              <Alert type="warning" showIcon message="Using sample data" description={error} style={{ marginBottom: 12 }} />
+            )}
             <Table
               dataSource={funds}
               rowKey="id"
               columns={fundColumns}
               pagination={false}
               size="small"
+              loading={loading}
             />
           </Card>
 

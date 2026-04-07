@@ -15,7 +15,7 @@ import InvestorDashboard from "./InvestorDashboard";
 const AppContent = ({ userRole, setUserRole }) => {
   return (
     <>
-      <Navbar userRole={userRole} />
+      <Navbar userRole={userRole} setUserRole={setUserRole} />
       <Routes>
       <Route path="/" element={<Login setUserRole={setUserRole} />} />
       <Route path="/login" element={<Login setUserRole={setUserRole} />} />

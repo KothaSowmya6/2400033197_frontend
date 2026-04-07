@@ -2,16 +2,18 @@ import React, { useState } from "react";
 import { Layout, Menu, Drawer, Button } from "antd";
 import { useNavigate, useLocation, Link } from "react-router-dom";
 import { DashboardOutlined, LogoutOutlined, MenuOutlined, LoginOutlined, UserAddOutlined } from "@ant-design/icons";
+import { clearAuth } from "../config/api";
 
 const { Header } = Layout;
 
-const Navbar = ({ userRole }) => {
+const Navbar = ({ userRole, setUserRole }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleLogout = () => {
-    localStorage.clear();
+    clearAuth();
+    setUserRole?.(null);
     setMobileMenuOpen(false);
     navigate("/login");
   };

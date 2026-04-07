@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Card, Form, Input, Select, Button, Typography, message } from "antd";
 import { backgroundImages } from "./config/backgrounds";
+import { registerAPI } from "./config/api";
 
 const { Title, Text } = Typography;
 const { Option } = Select;
@@ -9,26 +10,24 @@ const { Option } = Select;
 const Signup = () => {
   const [form] = Form.useForm();
   const navigate = useNavigate();
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSignup = (values) => {
-    const user = { ...values, id: String(Date.now()) };
-    let users = JSON.parse(localStorage.getItem("users") || "[]");
-    if (users.length === 0) {
-      const existingUser = localStorage.getItem("user");
-      if (existingUser) {
-        try {
-          const u = JSON.parse(existingUser);
-          users = [{ ...u, id: u.id || "1" }];
-        } catch (_) {}
-      }
+  const handleSignup = async (values) => {
+    setSubmitting(true);
+    try {
+      await registerAPI({
+        name: values.name,
+        email: values.email,
+        password: values.password,
+        role: values.role,
+      });
+      message.success("Account created. Please sign in.");
+      navigate("/login");
+    } catch (err) {
+      message.error(err.message || "Registration failed. Is the API running on port 8080?");
+    } finally {
+      setSubmitting(false);
     }
-    if (!users.some((u) => u.username === user.username && u.role === user.role)) {
-      users.push(user);
-    }
-    localStorage.setItem("users", JSON.stringify(users));
-    localStorage.setItem("user", JSON.stringify(user));
-    message.success("Account created. Please sign in.");
-    navigate("/login");
   };
 
   return (
@@ -55,12 +54,18 @@ const Signup = () => {
         </Text>
 
         <Form form={form} layout="vertical" onFinish={handleSignup} requiredMark={false}>
+          <Form.Item name="name" label="Full name" rules={[{ required: true, message: "Enter your name" }]}>
+            <Input placeholder="Your name" size="large" autoComplete="name" />
+          </Form.Item>
           <Form.Item
-            name="username"
-            label="Username"
-            rules={[{ required: true, message: "Enter username" }]}
+            name="email"
+            label="Email"
+            rules={[
+              { required: true, message: "Enter email" },
+              { type: "email", message: "Enter a valid email" },
+            ]}
           >
-            <Input placeholder="Username" size="large" />
+            <Input placeholder="you@example.com" size="large" autoComplete="email" />
           </Form.Item>
           <Form.Item
             name="password"
@@ -82,7 +87,7 @@ const Signup = () => {
             </Select>
           </Form.Item>
           <Form.Item style={{ marginBottom: 0, marginTop: 28 }}>
-            <Button type="primary" htmlType="submit" block size="large" style={{ height: 44 }}>
+            <Button type="primary" htmlType="submit" block size="large" style={{ height: 44 }} loading={submitting}>
               Sign up
             </Button>
           </Form.Item>

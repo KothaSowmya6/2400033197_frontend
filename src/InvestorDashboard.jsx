@@ -1,10 +1,21 @@
-import React, { useState, useMemo, useContext } from "react";
-import { Row, Col, Card, Table, Statistic, Typography, Input, Button, Space, message } from "antd";
+import React, { useState, useMemo, useContext, useEffect, useCallback } from "react";
+import {
+  Row, Col, Card, Table, Statistic, Typography,
+  Input, Button, Space, message, Alert, Spin, Tag,
+} from "antd";
 import { MessageContext } from "./context/MessageContext";
 import DashboardLayout from "./components/DashboardLayout";
-import { SAMPLE_FUNDS } from "./data/fundsData";
+import { useFunds } from "./hooks/useFunds";
+import {
+  getUserId,
+  createInvestmentAPI,
+  getActiveUserInvestmentsAPI,
+  getTotalInvestmentAPI,
+  redeemInvestmentAPI,
+} from "./config/api";
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
+
 
 const calcSIPFuture = (monthly, years, annualReturn) => {
   const r = annualReturn / 12 / 100;
@@ -13,56 +24,145 @@ const calcSIPFuture = (monthly, years, annualReturn) => {
   return monthly * ((Math.pow(1 + r, n) - 1) / r);
 };
 
+
+const statusColour = { ACTIVE: "green", REDEEMED: "default", PENDING: "orange" };
+
 const InvestorDashboard = ({ userRole }) => {
   const { messages } = useContext(MessageContext);
-  const [funds] = useState(SAMPLE_FUNDS.slice(0, 3));
+  const { funds, loading: fundsLoading, error: fundsError } = useFunds({ slice: 5 });
+
+  
   const [portfolio, setPortfolio] = useState([]);
+  const [totalDto, setTotalDto] = useState(null);       
+  const [portfolioLoading, setPortfolioLoading] = useState(false);
+  const [portfolioError, setPortfolioError] = useState(null);
+
+  
   const [lumpSum, setLumpSum] = useState({});
   const [sipAmount, setSipAmount] = useState({});
   const [sipYears, setSipYears] = useState({});
+  const [investing, setInvesting] = useState({}); 
 
   const inbox = messages.filter((m) => m.to === "investor");
-  const portfolioValue = useMemo(() => portfolio.reduce((s, p) => s + p.amount, 0), [portfolio]);
+  const portfolioValue = totalDto?.totalAmount ?? portfolio.reduce((s, p) => s + (p.amount ?? 0), 0);
 
-  const onInvest = (fund, amount) => {
+  
+  const loadPortfolio = useCallback(async () => {
+    const userId = getUserId();
+    if (!userId) return; 
+    setPortfolioLoading(true);
+    setPortfolioError(null);
+    try {
+      const [investments, total] = await Promise.all([
+        getActiveUserInvestmentsAPI(userId),
+        getTotalInvestmentAPI(userId),
+      ]);
+      setPortfolio(Array.isArray(investments) ? investments : []);
+      setTotalDto(total);
+    } catch (e) {
+      setPortfolioError(e.message || "Could not load portfolio.");
+    } finally {
+      setPortfolioLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadPortfolio();
+  }, [loadPortfolio]);
+
+  
+  const onInvest = async (fund, amount) => {
     if (!amount || amount <= 0) {
-      message.warning("Enter a valid amount.");
+      message.warning("Enter a valid amount greater than 0.");
       return;
     }
-    setPortfolio((prev) => [
-      { id: Date.now(), fundId: fund.id, fundName: fund.name, amount, date: new Date().toISOString() },
-      ...prev,
-    ]);
-    setLumpSum((prev) => ({ ...prev, [fund.id]: "" }));
-    message.success(`Invested ₹${amount.toLocaleString()} in ${fund.name}`);
+    const userId = getUserId();
+    if (!userId) {
+      message.error("Session expired. Please log in again.");
+      return;
+    }
+    setInvesting((prev) => ({ ...prev, [fund.id]: true }));
+    try {
+      await createInvestmentAPI({
+        userId: Number(userId),
+        fundId: Number(fund.id),
+        amount: Number(amount),
+        investmentType: "LUMP_SUM",
+      });
+      message.success(`Invested ₹${Number(amount).toLocaleString()} in ${fund.name}!`);
+      setLumpSum((prev) => ({ ...prev, [fund.id]: "" }));
+      await loadPortfolio(); 
+    } catch (e) {
+      message.error(e.message || "Investment failed. Is the backend running?");
+    } finally {
+      setInvesting((prev) => ({ ...prev, [fund.id]: false }));
+    }
   };
 
+  
   const onCalcSIP = (fund) => {
     const monthly = parseFloat(sipAmount[fund.id]) || 0;
     const years = parseFloat(sipYears[fund.id]) || 5;
     const future = calcSIPFuture(monthly, years, fund.return1y);
-    message.info(`Estimated value after ${years} years: ₹${Math.round(future).toLocaleString()}`);
+    message.info(
+      `SIP ₹${monthly.toLocaleString()}/month for ${years} years → ~₹${Math.round(future).toLocaleString()}`
+    );
   };
 
+  
+  const onRedeem = async (investmentId) => {
+    try {
+      await redeemInvestmentAPI(investmentId);
+      message.success("Investment redeemed successfully.");
+      await loadPortfolio();
+    } catch (e) {
+      message.error(e.message || "Redemption failed.");
+    }
+  };
+
+  
   const fundColumns = [
-    { title: "Fund", dataIndex: "name", key: "name", render: (name, r) => <><Text strong>{name}</Text><br /><Text type="secondary">{r.type}</Text></> },
+    {
+      title: "Fund", dataIndex: "name", key: "name",
+      render: (name, r) => <><Text strong>{name}</Text><br /><Text type="secondary">{r.type}</Text></>,
+    },
     { title: "NAV (₹)", dataIndex: "nav", key: "nav", width: 90, render: (v) => v?.toFixed(2) },
-    { title: "1Y Return %", dataIndex: "return1y", key: "return1y", width: 100 },
-    { title: "Risk", dataIndex: "risk", key: "risk", width: 90 },
+    { title: "1Y Return %", dataIndex: "return1y", key: "return1y", width: 110 },
+    { title: "Risk", dataIndex: "risk", key: "risk", width: 80 },
   ];
 
   const portfolioColumns = [
     { title: "Fund", dataIndex: "fundName", key: "fundName" },
-    { title: "Amount (₹)", dataIndex: "amount", key: "amount", render: (v) => v?.toLocaleString() },
-    { title: "Date", dataIndex: "date", key: "date", render: (v) => v ? new Date(v).toLocaleDateString() : "-" },
+    {
+      title: "Amount (₹)", dataIndex: "amount", key: "amount",
+      render: (v) => v != null ? `₹${Number(v).toLocaleString()}` : "—",
+    },
+    { title: "Type", dataIndex: "investmentType", key: "investmentType", width: 100 },
+    {
+      title: "Status", dataIndex: "status", key: "status", width: 100,
+      render: (v) => <Tag color={statusColour[v] ?? "default"}>{v ?? "—"}</Tag>,
+    },
+    {
+      title: "Date", dataIndex: "investmentDate", key: "investmentDate", width: 110,
+      render: (v) => v ? new Date(v).toLocaleDateString() : "—",
+    },
+    {
+      title: "Action", key: "action", width: 90,
+      render: (_, r) =>
+        r.status === "ACTIVE" ? (
+          <Button size="small" danger onClick={() => onRedeem(r.id)}>Redeem</Button>
+        ) : null,
+    },
   ];
 
   return (
     <DashboardLayout userRole={userRole} title="Investor Dashboard" subtitle="Track investments, messages & SIP">
+
+      {}
       <Row gutter={[28, 28]}>
         <Col xs={24} sm={12} lg={8}>
           <Card className="fintech-stat-card">
-            <Statistic title="Portfolio Value" value={portfolioValue} prefix="₹" />
+            <Statistic title="Portfolio Value" value={portfolioValue} prefix="₹" precision={2} />
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={8}>
@@ -78,17 +178,25 @@ const InvestorDashboard = ({ userRole }) => {
       </Row>
 
       <Row gutter={[28, 28]} style={{ marginTop: 32 }}>
+
+        {}
         <Col xs={24} lg={12}>
+          {}
           <Card className="fintech-card" title="Browse Funds" style={{ marginBottom: 28 }}>
+            {fundsError && (
+              <Alert type="warning" showIcon message="Using sample data" description={fundsError} style={{ marginBottom: 12 }} />
+            )}
             <Table
               dataSource={funds}
               rowKey="id"
               columns={fundColumns}
               pagination={false}
               size="small"
+              loading={fundsLoading}
             />
           </Card>
 
+          {}
           <Card className="fintech-card" title="Messages from Advisor">
             {inbox.length === 0 ? (
               <Text type="secondary">No messages yet.</Text>
@@ -104,27 +212,38 @@ const InvestorDashboard = ({ userRole }) => {
           </Card>
         </Col>
 
+        {}
         <Col xs={24} lg={12}>
+          {}
           <Card className="fintech-card" title="Invest / SIP">
             {funds.map((f) => (
               <Card key={f.id} size="small" className="fintech-card" style={{ marginBottom: 16 }}>
                 <Text strong>{f.name}</Text>
                 <Space direction="vertical" style={{ width: "100%", marginTop: 8 }}>
+                  {}
                   <Space wrap>
                     <Input
                       placeholder="Lump sum (₹)"
                       value={lumpSum[f.id] ?? ""}
                       onChange={(e) => setLumpSum((prev) => ({ ...prev, [f.id]: e.target.value }))}
-                      style={{ width: 120 }}
+                      style={{ width: 130 }}
                     />
-                    <Button type="primary" onClick={() => onInvest(f, parseFloat(lumpSum[f.id]) || 0)}>Invest</Button>
+                    <Button
+                      type="primary"
+                      loading={!!investing[f.id]}
+                      onClick={() => onInvest(f, parseFloat(lumpSum[f.id]) || 0)}
+                    >
+                      Invest
+                    </Button>
                   </Space>
+
+                  {}
                   <Space wrap>
                     <Input
                       placeholder="Monthly SIP (₹)"
                       value={sipAmount[f.id] ?? ""}
                       onChange={(e) => setSipAmount((prev) => ({ ...prev, [f.id]: e.target.value }))}
-                      style={{ width: 120 }}
+                      style={{ width: 130 }}
                     />
                     <Input
                       placeholder="Years"
@@ -139,11 +258,39 @@ const InvestorDashboard = ({ userRole }) => {
             ))}
           </Card>
 
-          <Card className="fintech-card" title="My Portfolio" style={{ marginTop: 28 }}>
-            {portfolio.length === 0 ? (
-              <Text type="secondary">No investments yet.</Text>
+          {}
+          <Card
+            className="fintech-card"
+            title="My Portfolio"
+            style={{ marginTop: 28 }}
+            extra={
+              <Button size="small" onClick={loadPortfolio} loading={portfolioLoading}>
+                Refresh
+              </Button>
+            }
+          >
+            {portfolioError && (
+              <Alert
+                type="warning"
+                showIcon
+                message="Could not load portfolio from server"
+                description={portfolioError}
+                style={{ marginBottom: 12 }}
+              />
+            )}
+            {portfolioLoading ? (
+              <div style={{ textAlign: "center", padding: 24 }}><Spin /></div>
+            ) : portfolio.length === 0 ? (
+              <Text type="secondary">No active investments yet. Use the Invest panel above.</Text>
             ) : (
-              <Table dataSource={portfolio} rowKey="id" columns={portfolioColumns} pagination={false} size="small" />
+              <Table
+                dataSource={portfolio}
+                rowKey={(r) => r.id ?? r.fundId + r.investmentDate}
+                columns={portfolioColumns}
+                pagination={false}
+                size="small"
+                scroll={{ x: "max-content" }}
+              />
             )}
           </Card>
         </Col>

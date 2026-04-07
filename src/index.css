@@ -17,7 +17,7 @@ body {
   color: #1e293b;
 }
 
-/* Global app background – subtle fintech gradient with soft overlays */
+
 .app-gradient-bg,
 .app-dashboard-layout {
   min-height: 100vh;
@@ -30,7 +30,7 @@ body {
   background-repeat: no-repeat;
 }
 
-/* Login & Signup – professional photo background with overlay */
+
 .fintech-auth-bg {
   position: relative;
   min-height: 100vh;
@@ -61,7 +61,7 @@ body {
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.05);
 }
 
-/* Dashboard layout wrapper */
+
 
 .app-dashboard-content {
   padding: 24px 20px 40px;
@@ -89,7 +89,7 @@ body {
   margin-top: 8px;
 }
 
-/* Card elevation and hierarchy */
+
 .ant-card.fintech-card,
 .ant-card.fintech-stat-card {
   border-radius: 12px;
@@ -110,7 +110,7 @@ body {
   }
 }
 
-/* Admin dashboard: responsive action cards and table */
+
 .admin-action-card.ant-card {
   min-height: 80px;
   display: flex;

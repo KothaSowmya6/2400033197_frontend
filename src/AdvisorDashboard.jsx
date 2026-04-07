@@ -1,15 +1,15 @@
 import React, { useState, useContext } from "react";
-import { Row, Col, Card, Table, Input, Button, Select, Typography, message } from "antd";
+import { Row, Col, Card, Table, Input, Button, Select, Typography, message, Progress, Alert } from "antd";
 import { MessageContext } from "./context/MessageContext";
 import DashboardLayout from "./components/DashboardLayout";
-import { SAMPLE_FUNDS } from "./data/fundsData";
+import { useFunds } from "./hooks/useFunds";
 
 const { Text } = Typography;
 const { Option } = Select;
 
 const AdvisorDashboard = ({ userRole }) => {
   const { sendMessage } = useContext(MessageContext);
-  const [funds] = useState(SAMPLE_FUNDS);
+  const { funds, loading, error } = useFunds();
   const [compare, setCompare] = useState({ left: null, right: null });
   const [filterRisk, setFilterRisk] = useState("All");
   const [text, setText] = useState("");
@@ -72,7 +72,10 @@ const AdvisorDashboard = ({ userRole }) => {
               </Select>
             }
           >
-            <Table dataSource={filtered} rowKey="id" columns={fundColumns} pagination={false} size="small" />
+            {error && (
+              <Alert type="warning" showIcon message="Using sample data" description={error} style={{ marginBottom: 12 }} />
+            )}
+            <Table dataSource={filtered} rowKey="id" columns={fundColumns} pagination={false} size="small" loading={loading} />
           </Card>
         </Col>
         <Col xs={24} lg={10}>
@@ -80,27 +83,116 @@ const AdvisorDashboard = ({ userRole }) => {
             <Row gutter={16}>
               <Col span={12}>
                 <Text type="secondary">Left</Text>
-                {compare.left ? (
+                <Select
+                  size="middle"
+                  placeholder="Select fund"
+                  style={{ width: "100%", marginTop: 8 }}
+                  value={compare.left?.id}
+                  onChange={(id) =>
+                    setCompare((c) => ({
+                      ...c,
+                      left: funds.find((f) => f.id === id) || null,
+                    }))
+                  }
+                >
+                  {funds.map((f) => (
+                    <Option key={f.id} value={f.id}>
+                      {f.name}
+                    </Option>
+                  ))}
+                </Select>
+                {compare.left && (
                   <Card size="small" className="fintech-card" style={{ marginTop: 12 }}>
-                    <Text strong>{compare.left.name}</Text><br />
-                    <Text type="secondary">NAV ₹{compare.left.nav} · 1Y {compare.left.return1y}% · {compare.left.risk}</Text>
+                    <Text strong>{compare.left.name}</Text>
+                    <br />
+                    <Text type="secondary">
+                      NAV ₹{compare.left.nav.toFixed(2)} · 1Y {compare.left.return1y}% · {compare.left.risk}
+                    </Text>
                   </Card>
-                ) : (
-                  <div style={{ marginTop: 8 }}><Text type="secondary">Select a fund</Text></div>
                 )}
               </Col>
               <Col span={12}>
                 <Text type="secondary">Right</Text>
-                {compare.right ? (
+                <Select
+                  size="middle"
+                  placeholder="Select fund"
+                  style={{ width: "100%", marginTop: 8 }}
+                  value={compare.right?.id}
+                  onChange={(id) =>
+                    setCompare((c) => ({
+                      ...c,
+                      right: funds.find((f) => f.id === id) || null,
+                    }))
+                  }
+                >
+                  {funds.map((f) => (
+                    <Option key={f.id} value={f.id}>
+                      {f.name}
+                    </Option>
+                  ))}
+                </Select>
+                {compare.right && (
                   <Card size="small" className="fintech-card" style={{ marginTop: 12 }}>
-                    <Text strong>{compare.right.name}</Text><br />
-                    <Text type="secondary">NAV ₹{compare.right.nav} · 1Y {compare.right.return1y}% · {compare.right.risk}</Text>
+                    <Text strong>{compare.right.name}</Text>
+                    <br />
+                    <Text type="secondary">
+                      NAV ₹{compare.right.nav.toFixed(2)} · 1Y {compare.right.return1y}% · {compare.right.risk}
+                    </Text>
                   </Card>
-                ) : (
-                  <div style={{ marginTop: 8 }}><Text type="secondary">Select a fund</Text></div>
                 )}
               </Col>
             </Row>
+            {compare.left && compare.right && (
+              <div style={{ marginTop: 24 }}>
+                <Text strong style={{ marginBottom: 8, display: "block" }}>
+                  Quick metrics
+                </Text>
+                <div style={{ marginBottom: 12 }}>
+                  <Text type="secondary" style={{ display: "block", marginBottom: 4 }}>
+                    NAV comparison
+                  </Text>
+                  {(() => {
+                    const maxNav = Math.max(compare.left.nav, compare.right.nav);
+                    const leftPct = (compare.left.nav / maxNav) * 100;
+                    const rightPct = (compare.right.nav / maxNav) * 100;
+                    return (
+                      <>
+                        <Text>{compare.left.name}</Text>
+                        <Progress percent={Number(leftPct.toFixed(0))} showInfo={false} />
+                        <Text>{compare.right.name}</Text>
+                        <Progress percent={Number(rightPct.toFixed(0))} showInfo={false} />
+                      </>
+                    );
+                  })()}
+                </div>
+                <div>
+                  <Text type="secondary" style={{ display: "block", marginBottom: 4 }}>
+                    1Y return %
+                  </Text>
+                  {(() => {
+                    const maxRet = Math.max(compare.left.return1y, compare.right.return1y, 1);
+                    const leftPct = (compare.left.return1y / maxRet) * 100;
+                    const rightPct = (compare.right.return1y / maxRet) * 100;
+                    return (
+                      <>
+                        <Text>{compare.left.name}</Text>
+                        <Progress
+                          percent={Number(leftPct.toFixed(0))}
+                          status="active"
+                          showInfo={false}
+                        />
+                        <Text>{compare.right.name}</Text>
+                        <Progress
+                          percent={Number(rightPct.toFixed(0))}
+                          status="active"
+                          showInfo={false}
+                        />
+                      </>
+                    );
+                  })()}
+                </div>
+              </div>
+            )}
           </Card>
         </Col>
       </Row>
