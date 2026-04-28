@@ -11,20 +11,74 @@ import AdminDashboard from "./AdminDashboard";
 import AnalystDashboard from "./AnalystDashboard";
 import AdvisorDashboard from "./AdvisorDashboard";
 import InvestorDashboard from "./InvestorDashboard";
+import { getToken } from "./config/api";
+
+/**
+ * PrivateRoute — redirects to /login when:
+ *   • No JWT token in localStorage
+ *   • No userRole in app state (session expired / page refresh before role restored)
+ *   • requiredRole is set and does not match current userRole
+ *
+ * If the user IS logged in but tries the wrong dashboard
+ * (e.g. INVESTOR hits /admin) they are redirected to their
+ * own dashboard instead of seeing a misleading 403.
+ */
+const PrivateRoute = ({ children, requiredRole, userRole }) => {
+  if (!getToken() || !userRole) {
+    return <Navigate to="/login" replace />;
+  }
+  if (requiredRole && userRole !== requiredRole) {
+    return <Navigate to={`/${userRole}`} replace />;
+  }
+  return children;
+};
 
 const AppContent = ({ userRole, setUserRole }) => {
   return (
     <>
       <Navbar userRole={userRole} setUserRole={setUserRole} />
       <Routes>
-      <Route path="/" element={<Login setUserRole={setUserRole} />} />
-      <Route path="/login" element={<Login setUserRole={setUserRole} />} />
-      <Route path="/signup" element={<Signup />} />
-      <Route path="/admin" element={<AdminDashboard userRole={userRole} />} />
-      <Route path="/analyst" element={<AnalystDashboard userRole={userRole} />} />
-      <Route path="/advisor" element={<AdvisorDashboard userRole={userRole} />} />
-      <Route path="/investor" element={<InvestorDashboard userRole={userRole} />} />
-      <Route path="*" element={<Navigate to="/login" />} />
+        {/* Public routes */}
+        <Route path="/"       element={<Login setUserRole={setUserRole} />} />
+        <Route path="/login"  element={<Login setUserRole={setUserRole} />} />
+        <Route path="/signup" element={<Signup />} />
+
+        {/* Protected role-specific dashboards */}
+        <Route
+          path="/admin"
+          element={
+            <PrivateRoute requiredRole="admin" userRole={userRole}>
+              <AdminDashboard userRole={userRole} />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/analyst"
+          element={
+            <PrivateRoute requiredRole="analyst" userRole={userRole}>
+              <AnalystDashboard userRole={userRole} />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/advisor"
+          element={
+            <PrivateRoute requiredRole="advisor" userRole={userRole}>
+              <AdvisorDashboard userRole={userRole} />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/investor"
+          element={
+            <PrivateRoute requiredRole="investor" userRole={userRole}>
+              <InvestorDashboard userRole={userRole} />
+            </PrivateRoute>
+          }
+        />
+
+        {/* Fallback */}
+        <Route path="*" element={<Navigate to="/login" />} />
       </Routes>
     </>
   );
@@ -35,13 +89,15 @@ const fintechTheme = {
     colorPrimary: "#0369a1",
     colorPrimaryHover: "#0284c7",
     borderRadius: 8,
-    fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
+    fontFamily:
+      "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
     boxShadow: "0 2px 8px rgba(15, 23, 42, 0.06)",
   },
   components: {
     Card: {
       borderRadiusLG: 12,
-      boxShadow: "0 4px 20px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.04)",
+      boxShadow:
+        "0 4px 20px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.04)",
       paddingLG: 24,
     },
     Button: {
@@ -62,7 +118,21 @@ const fintechTheme = {
 };
 
 const App = () => {
-  const [userRole, setUserRole] = useState(null);
+  /**
+   * Initialise role from localStorage so a page-refresh restores
+   * the session without forcing a re-login.
+   * getToken() is also checked so a stale "user" entry without a
+   * token does not count as authenticated.
+   */
+  const [userRole, setUserRole] = useState(() => {
+    try {
+      if (!getToken()) return null;          // no token → not logged in
+      const user = JSON.parse(localStorage.getItem("user") || "{}");
+      return user.role || null;
+    } catch {
+      return null;
+    }
+  });
 
   return (
     <ConfigProvider theme={fintechTheme}>
